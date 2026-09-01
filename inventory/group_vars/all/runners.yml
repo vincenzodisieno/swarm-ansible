@@ -1,0 +1,5 @@
+---
+runner_image_tag: ubuntu-noble
+runner_repo_url: https://github.com/vincenzodisieno/metanalysis
+runner_replicas: 2
+runner_labels: swarm,infrastructure

@@ -1,0 +1,8 @@
+---
+- name: Create the deploy user
+  hosts: hcloud
+  become: true
+  gather_facts: true
+
+  roles:
+    - ssh

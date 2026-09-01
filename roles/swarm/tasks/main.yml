@@ -1,0 +1,86 @@
+---
+- name: Read the current swarm state
+  ansible.builtin.command: docker info --format '{% raw %}{{.Swarm.LocalNodeState}}{% endraw %}'
+  changed_when: false
+  register: swarm_state
+
+- name: Name the manager
+  ansible.builtin.set_fact:
+    swarm_manager: "{{ groups['role_manager'] | first }}"
+
+- name: Create the swarm on the manager
+  ansible.builtin.command:
+    cmd: >-
+      docker swarm init
+      --advertise-addr {{ swarm_advertise_ip }}
+      --data-path-addr {{ swarm_advertise_ip }}
+  when:
+    - inventory_hostname == swarm_manager
+    - swarm_state.stdout != 'active'
+  changed_when: true
+
+- name: Read the join token
+  ansible.builtin.command: docker swarm join-token -q worker
+  delegate_to: "{{ swarm_manager }}"
+  run_once: true
+  changed_when: false
+  register: worker_token
+
+- name: Join the workers
+  ansible.builtin.command:
+    cmd: >-
+      docker swarm join
+      --token {{ worker_token.stdout }}
+      --advertise-addr {{ swarm_advertise_ip }}
+      --data-path-addr {{ swarm_advertise_ip }}
+      {{ hostvars[swarm_manager].swarm_advertise_ip }}:2377
+  when:
+    - inventory_hostname != swarm_manager
+    - swarm_state.stdout != 'active'
+  changed_when: true
+
+- name: Read the address each node advertises
+  ansible.builtin.command: >-
+    docker node inspect {{ inventory_hostname }}
+    --format '{% raw %}{{.Status.Addr}}{% endraw %}'
+  delegate_to: "{{ swarm_manager }}"
+  changed_when: false
+  register: node_addr
+
+- name: Refuse to continue if a node advertises a public address
+  ansible.builtin.assert:
+    that: node_addr.stdout | trim == swarm_advertise_ip
+    fail_msg: >-
+      {{ inventory_hostname }} advertises {{ node_addr.stdout | trim }} rather than
+      {{ swarm_advertise_ip }}. That address is fixed when the node joins and
+      cannot be changed in place: run `docker swarm leave --force` on it and
+      re-run this play.
+
+- name: Start from what Hetzner already knows about this node
+  ansible.builtin.set_fact:
+    node_labels: >-
+      {{
+        {'role': server_labels.role}
+        | combine({'ingress': 'true'} if (server_labels.ingress | default('')) == 'true' else {})
+      }}
+
+- name: Add one label per volume mounted here
+  ansible.builtin.set_fact:
+    node_labels: "{{ node_labels | combine({'volume.' ~ item: 'true'}) }}"
+  loop: "{{ host_volumes | map(attribute='labels.volume') | list }}"
+
+- name: Apply the labels
+  community.docker.docker_node:
+    hostname: "{{ inventory_hostname }}"
+    labels: "{{ node_labels }}"
+    labels_state: replace
+  delegate_to: "{{ swarm_manager }}"
+
+- name: Create the ingress overlay network the stacks attach to
+  community.docker.docker_network:
+    name: traefik
+    driver: overlay
+    attachable: true
+    scope: swarm
+  delegate_to: "{{ swarm_manager }}"
+  run_once: true

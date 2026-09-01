@@ -1,0 +1,9 @@
+---
+traefik_image_tag: v3.6
+traefik_log_level: INFO
+socket_proxy_image_tag: latest
+acme_email: disienovincenzo@gmail.com
+acme_domain: vincenzodisieno.org
+acme_wildcard: "*.vincenzodisieno.org"
+traefik_domain: traefik.vincenzodisieno.org
+

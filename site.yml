@@ -1,0 +1,18 @@
+---
+- name: Configure the cluster
+  hosts: hcloud
+  become: true
+  gather_facts: true
+
+  roles:
+    - common
+    - docker
+    - floating_ips
+    - volumes
+    - swarm
+
+  tasks:
+    - name: Lock root out of ssh
+      ansible.builtin.include_role:
+        name: ssh
+        tasks_from: harden.yml

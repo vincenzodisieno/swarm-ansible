@@ -1,0 +1,40 @@
+export BAO_ADDR=http://127.0.0.1:8200
+export BAO_TOKEN='{{ bao_root_token }}'
+set -e
+
+bao secrets enable -path=secret kv-v2 >/dev/null 2>&1 && echo "kv-v2 enabled" || echo "kv-v2 already enabled"
+bao auth enable userpass      >/dev/null 2>&1 && echo "userpass enabled" || echo "userpass already enabled"
+
+bao policy write terraform - >/dev/null <<'POL'
+path "secret/data/terraform" { capabilities = ["read"] }
+path "secret/data/infra"     { capabilities = ["read"] }
+POL
+bao policy write platform - >/dev/null <<'POL'
+path "secret/data/platform" { capabilities = ["read"] }
+path "secret/data/infra"    { capabilities = ["read"] }
+POL
+echo "policies written"
+
+bao auth tune -max-lease-ttl=8760h token/ >/dev/null
+
+bao kv put secret/infra hcloud_token='{{ hcloud_token }}' >/dev/null
+echo "secret/infra written"
+
+bao kv put secret/platform \
+  cf_dns_api_token='{{ cf_dns_api_token }}' \
+  garage_rpc_secret='{{ garage_rpc_secret }}' \
+  garage_admin_token='{{ garage_admin_token }}' \
+  garage_webui_auth='{{ garage_webui_auth }}' \
+  vaultwarden_admin_token='{{ vaultwarden_admin_token }}' \
+  github_runner_pat='{{ github_runner_pat }}' >/dev/null
+echo "secret/platform written"
+
+bao kv put secret/terraform \
+  cloudflare_token='{{ cloudflare_token }}' \
+  cloudflare_zone_id='{{ cloudflare_zone_id }}' >/dev/null
+echo "secret/terraform written (s3_access_key and s3_secret_key still missing: patch them once Garage can issue them)"
+
+bao write auth/userpass/users/vincenzo \
+  password='{{ vincenzo_password }}' \
+  policies=terraform,platform >/dev/null
+echo "user vincenzo created"

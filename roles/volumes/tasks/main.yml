@@ -1,0 +1,51 @@
+---
+- name: Ask Hetzner which volumes belong to this cluster
+  hetzner.hcloud.volume_info:
+    api_token: "{{ hcloud_token }}"
+    label_selector: cluster={{ cluster_name }}
+  delegate_to: localhost
+  become: false
+  run_once: true
+  register: hcloud_volumes
+
+- name: Keep the ones attached to this host
+  ansible.builtin.set_fact:
+    host_volumes: >-
+      {{
+        hcloud_volumes.hcloud_volume_info
+        | selectattr('server', 'equalto', inventory_hostname)
+        | list
+      }}
+
+- name: Say what this host is expected to carry
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} carries
+      {{ host_volumes | map(attribute='labels.volume') | list | join(', ') | default('no volumes', true) }}
+
+- name: Create the mount points
+  ansible.builtin.file:
+    path: "{{ stack_mount_root }}/{{ item.labels.volume }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ host_volumes }}"
+  loop_control:
+    label: "{{ item.labels.volume }}"
+
+- name: Mount each volume under its stack's name
+  ansible.posix.mount:
+    path: "{{ stack_mount_root }}/{{ item.labels.volume }}"
+    src: "{{ item.linux_device }}"
+    fstype: ext4
+    opts: discard,nofail,defaults
+    state: mounted
+  loop: "{{ host_volumes }}"
+  loop_control:
+    label: "{{ item.labels.volume }}"
+
+- name: Create the per-service subdirectories
+  ansible.builtin.include_tasks: subdirs.yml
+  loop: "{{ host_volumes }}"
+  loop_control:
+    loop_var: volume
+    label: "{{ volume.labels.volume }}"

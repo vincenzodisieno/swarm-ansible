@@ -1,0 +1,41 @@
+networks:
+  traefik:
+    name: traefik
+    external: true
+
+configs:
+  openbao_config:
+    file: ./config.hcl
+    name: openbao_config_{{ openbao_config_version }}
+
+services:
+  openbao:
+    image: openbao/openbao:{{ openbao_image_tag }}
+    command: ["server", "-config=/openbao/config/config.hcl"]
+    configs:
+      - source: openbao_config
+        target: /openbao/config/config.hcl
+    volumes:
+      - {{ stack_mount_root }}/{{ internals_volume }}/openbao/data:/openbao/data
+      - {{ stack_mount_root }}/{{ internals_volume }}/openbao/logs:/openbao/logs
+    networks:
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.volume.internals == true
+      update_config:
+        order: stop-first
+      restart_policy:
+        condition: any
+      resources:
+        limits:
+          memory: 512M
+      labels:
+        - traefik.enable=true
+        - traefik.http.services.openbao.loadbalancer.server.port=8200
+        - traefik.http.routers.openbao.rule=Host(`{{ openbao_domain }}`)
+        - traefik.http.routers.openbao.entrypoints=websecure
+        - traefik.http.routers.openbao.middlewares=vpn-only@swarm

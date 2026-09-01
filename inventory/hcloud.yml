@@ -1,0 +1,23 @@
+---
+plugin: hetzner.hcloud.hcloud
+api_token: "{{ (lookup('ansible.builtin.pipe', 'bin/bao-get infra') | from_json).hcloud_token }}"
+
+label_selector: cluster=infrastructure
+
+network: infrastructure-network
+
+connect_with: private_ipv4
+
+keyed_groups:
+  - key: hcloud_labels.role
+    prefix: role
+    separator: "_"
+
+  - key: hcloud_labels.ingress
+    prefix: ingress
+    separator: "_"
+
+compose:
+  swarm_advertise_ip: hcloud_private_ipv4
+  server_labels: hcloud_labels
+  public_ip: hcloud_ipv4

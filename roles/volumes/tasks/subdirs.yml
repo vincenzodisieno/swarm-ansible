@@ -1,0 +1,7 @@
+---
+- name: Create the subdirectories of {{ volume.labels.volume }}
+  ansible.builtin.file:
+    path: "{{ stack_mount_root }}/{{ volume.labels.volume }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ volume.labels.subdirs | default('') | split('.') | select | list }}"

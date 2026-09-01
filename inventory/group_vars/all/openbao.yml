@@ -1,0 +1,4 @@
+---
+openbao_image_tag: "2.6.1"
+openbao_domain: bao.vincenzodisieno.org
+openbao_cluster_name: infrastructure

@@ -1,0 +1,6 @@
+---
+oidc_audience: openbao
+oidc_apps:
+  - name: metanalysis
+    repository: vincenzodisieno/metanalysis
+    ref: refs/heads/master
