@@ -2,6 +2,7 @@
 - name: Read the current swarm state
   ansible.builtin.command: docker info --format '{% raw %}{{.Swarm.LocalNodeState}}{% endraw %}'
   changed_when: false
+  check_mode: false
   register: swarm_state
 
 - name: Name the manager
@@ -24,6 +25,7 @@
   delegate_to: "{{ swarm_manager }}"
   run_once: true
   changed_when: false
+  check_mode: false
   register: worker_token
 
 - name: Join the workers
@@ -45,6 +47,7 @@
     --format '{% raw %}{{.Status.Addr}}{% endraw %}'
   delegate_to: "{{ swarm_manager }}"
   changed_when: false
+  check_mode: false
   register: node_addr
 
 - name: Refuse to continue if a node advertises a public address
