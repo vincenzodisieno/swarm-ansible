@@ -1,0 +1,8 @@
+---
+garage_image_tag: v2.3.0
+garage_domain: s3.vincenzodisieno.org
+garage_ui_domain: garage.vincenzodisieno.org
+garage_webui_image_tag: "1.1.0"
+garage_region: garage
+garage_state_bucket: terraform-state
+garage_state_key: terraform

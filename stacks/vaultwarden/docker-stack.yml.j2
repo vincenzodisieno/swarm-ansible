@@ -1,0 +1,50 @@
+networks:
+  traefik:
+    name: traefik
+    external: true
+
+secrets:
+  vaultwarden_admin_token:
+    external: true
+    name: vaultwarden_admin_token_{{ platform_secret_versions.vaultwarden_admin_token }}
+
+services:
+  vaultwarden:
+    image: vaultwarden/server:{{ vaultwarden_image_tag }}
+    environment:
+      DOMAIN: https://{{ vaultwarden_domain }}
+      SIGNUPS_ALLOWED: "{{ vaultwarden_signups | lower }}"
+      ADMIN_TOKEN_FILE: /run/secrets/vaultwarden_admin_token
+      LOGIN_RATELIMIT_SECONDS: "60"
+      LOGIN_RATELIMIT_MAX_BURST: "10"
+      ADMIN_RATELIMIT_SECONDS: "300"
+      ADMIN_RATELIMIT_MAX_BURST: "3"
+      INVITATIONS_ALLOWED: "false"
+    secrets:
+      - source: vaultwarden_admin_token
+        target: vaultwarden_admin_token
+        uid: "0"
+        gid: "0"
+        mode: 0400
+    volumes:
+      - {{ stack_mount_root }}/{{ internals_volume }}/vaultwarden:/data
+    networks:
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.volume.internals == true
+      update_config:
+        order: stop-first
+      restart_policy:
+        condition: any
+      resources:
+        limits:
+          memory: 384M
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.vaultwarden.rule=Host(`{{ vaultwarden_domain }}`)
+        - traefik.http.routers.vaultwarden.entrypoints=websecure
+        - traefik.http.services.vaultwarden.loadbalancer.server.port=80

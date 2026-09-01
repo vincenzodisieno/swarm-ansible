@@ -1,0 +1,4 @@
+---
+vaultwarden_image_tag: "1.37.1"
+vaultwarden_domain: vault.vincenzodisieno.org
+vaultwarden_signups: false

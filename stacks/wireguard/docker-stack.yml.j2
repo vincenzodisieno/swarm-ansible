@@ -1,0 +1,35 @@
+networks:
+  hostnet:
+    name: host
+    external: true
+
+services:
+  wireguard:
+    image: lscr.io/linuxserver/wireguard:{{ wireguard_image_tag }}
+    cap_add:
+      - NET_ADMIN
+    environment:
+      PUID: "0"
+      PGID: "0"
+      TZ: Europe/Rome
+      SERVERURL: "{{ wireguard_endpoint }}"
+      SERVERPORT: "{{ wireguard_port }}"
+      PEERS: "{{ wireguard_peers }}"
+      PEERDNS: "{{ wireguard_peer_dns }}"
+      ALLOWEDIPS: "{{ wireguard_allowed_ips }}"
+      INTERNAL_SUBNET: "{{ wireguard_internal_subnet }}"
+    volumes:
+      - {{ stack_mount_root }}/{{ internals_volume }}/wireguard:/config
+    networks:
+      - hostnet
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.volume.internals == true
+      restart_policy:
+        condition: any
+      resources:
+        limits:
+          memory: 128M

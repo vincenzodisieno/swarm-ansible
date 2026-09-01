@@ -1,0 +1,2 @@
+---
+stack_dir: /opt/stacks/{{ stack_name }}

@@ -1,0 +1,49 @@
+networks:
+  traefik:
+    name: traefik
+    external: true
+
+secrets:
+  github_runner_pat:
+    external: true
+    name: github_runner_pat_{{ platform_secret_versions.github_runner_pat }}
+
+services:
+  runner:
+    image: myoung34/github-runner:{{ runner_image_tag }}
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - >-
+        export ACCESS_TOKEN=$$(cat /run/secrets/github_runner_pat) &&
+        exec /entrypoint.sh ./bin/Runner.Listener run --startuptype service
+    environment:
+      RUNNER_SCOPE: repo
+      REPO_URL: "{{ runner_repo_url }}"
+      RUNNER_NAME_PREFIX: "{{ cluster_name }}"
+      LABELS: "{{ runner_labels }}"
+      EPHEMERAL: "false"
+      DISABLE_AUTO_UPDATE: "true"
+      RUN_AS_ROOT: "true"
+    secrets:
+      - source: github_runner_pat
+        target: github_runner_pat
+        uid: "0"
+        gid: "0"
+        mode: 0400
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: {{ runner_replicas }}
+      placement:
+        constraints:
+          - node.role == manager
+      restart_policy:
+        condition: any
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 128M

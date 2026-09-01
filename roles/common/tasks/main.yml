@@ -1,0 +1,96 @@
+---
+- name: Set the timezone
+  ansible.builtin.file:
+    src: /usr/share/zoneinfo/Europe/Rome
+    dest: /etc/localtime
+    state: link
+    force: true
+
+- name: Update the package index
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install base packages
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - gnupg
+      - git
+      - htop
+      - vim
+      - fail2ban
+      - unattended-upgrades
+      - python3-docker
+      - python3-debian
+      - postgresql-client
+    state: present
+
+- name: Enable fail2ban
+  ansible.builtin.service:
+    name: fail2ban
+    state: started
+    enabled: true
+
+- name: Apply security updates unattended
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    mode: "0644"
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+
+- name: Load the WireGuard kernel module at boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/wireguard.conf
+    mode: "0644"
+    content: |
+      wireguard
+
+- name: Load it now as well
+  ansible.builtin.command: modprobe wireguard
+  changed_when: false
+
+- name: Turn off any swap
+  ansible.builtin.command: swapoff -a
+  changed_when: false
+
+- name: Refuse to continue if swap is still active
+  ansible.builtin.command: swapon --show --noheadings
+  register: active_swap
+  changed_when: false
+
+- name: Assert there is no swap
+  ansible.builtin.assert:
+    that: active_swap.stdout | trim == ""
+    fail_msg: >-
+      Swap is active on {{ inventory_hostname }} ({{ active_swap.stdout }}).
+      OpenBao can no longer lock its memory, so its unsealed keys could reach the
+      disk. Remove the swap entry from /etc/fstab and re-run.
+
+- name: Set the kernel parameters WireGuard needs on the host
+  ansible.posix.sysctl:
+    name: "{{ item }}"
+    value: "1"
+    sysctl_set: true
+    state: present
+    reload: true
+  loop:
+    - net.ipv4.ip_forward
+    - net.ipv4.conf.all.src_valid_mark
+
+- name: Ensure the journald drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Cap the journal
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/size.conf
+    mode: "0644"
+    content: |
+      [Journal]
+      SystemMaxUse={{ journald_max_use }}
+  notify: Restart journald

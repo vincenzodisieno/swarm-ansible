@@ -1,0 +1,37 @@
+export BAO_ADDR=http://127.0.0.1:8200
+export BAO_TOKEN='{{ bao_root_token }}'
+set -e
+
+bao auth enable -path=github jwt >/dev/null 2>&1 \
+  && echo "jwt auth enabled at github/" \
+  || echo "jwt auth already enabled at github/"
+
+bao write auth/github/config \
+  oidc_discovery_url="https://token.actions.githubusercontent.com" \
+  bound_issuer="https://token.actions.githubusercontent.com" >/dev/null
+echo "github oidc provider configured"
+
+{% for app in oidc_apps %}
+bao policy write {{ app.name }} - >/dev/null <<'POL'
+path "secret/data/{{ app.name }}"        { capabilities = ["read"] }
+path "secret/data/{{ app.name }}/config" { capabilities = ["read"] }
+POL
+
+bao write auth/github/role/{{ app.name }} - >/dev/null <<'JSON'
+{
+  "role_type": "jwt",
+  "user_claim": "workflow_ref",
+  "bound_audiences": ["{{ oidc_audience }}"],
+  "bound_claims_type": "string",
+  "bound_claims": {
+    "repository": "{{ app.repository }}",
+    "ref": "{{ app.ref }}"
+  },
+  "token_policies": ["{{ app.name }}"],
+  "token_ttl": "15m",
+  "token_max_ttl": "15m",
+  "token_type": "service"
+}
+JSON
+echo "role {{ app.name }} bound to {{ app.repository }} @ {{ app.ref }}"
+{% endfor %}

@@ -1,0 +1,85 @@
+networks:
+  traefik:
+    name: traefik
+    external: true
+
+configs:
+  garage_config:
+    file: ./garage.toml
+    name: garage_config_{{ garage_config_version }}
+
+secrets:
+  garage_rpc_secret:
+    external: true
+    name: garage_rpc_secret_{{ platform_secret_versions.garage_rpc_secret }}
+  garage_admin_token:
+    external: true
+    name: garage_admin_token_{{ platform_secret_versions.garage_admin_token }}
+
+services:
+  garage:
+    image: dxflrs/garage:{{ garage_image_tag }}
+    configs:
+      - source: garage_config
+        target: /etc/garage.toml
+    secrets:
+      - source: garage_rpc_secret
+        target: garage_rpc_secret
+        uid: "0"
+        gid: "0"
+        mode: 0400
+      - source: garage_admin_token
+        target: garage_admin_token
+        uid: "0"
+        gid: "0"
+        mode: 0400
+    volumes:
+      - {{ stack_mount_root }}/{{ internals_volume }}/garage/meta:/var/lib/garage/meta
+      - {{ stack_mount_root }}/{{ internals_volume }}/garage/data:/var/lib/garage/data
+    networks:
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.volume.internals == true
+      update_config:
+        order: stop-first
+      restart_policy:
+        condition: any
+      resources:
+        limits:
+          memory: 512M
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.garage.rule=Host(`{{ garage_domain }}`)
+        - traefik.http.routers.garage.entrypoints=websecure
+        - traefik.http.routers.garage.middlewares=vpn-only@swarm
+        - traefik.http.services.garage.loadbalancer.server.port=3900
+
+  webui:
+    image: khairul169/garage-webui:{{ garage_webui_image_tag }}
+    environment:
+      API_BASE_URL: http://garage:3903
+      S3_ENDPOINT_URL: http://garage:3900
+      S3_REGION: "{{ garage_region }}"
+      AUTH_USER_PASS: "{{ bao.garage_webui_auth | replace('$', '$$') }}"
+      API_ADMIN_KEY: "{{ bao.garage_admin_token }}"
+    networks:
+      - traefik
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.volume.internals == true
+      resources:
+        limits:
+          memory: 128M
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.garage-ui.rule=Host(`{{ garage_ui_domain }}`)
+        - traefik.http.routers.garage-ui.entrypoints=websecure
+        - traefik.http.routers.garage-ui.middlewares=vpn-only@swarm
+        - traefik.http.services.garage-ui.loadbalancer.server.port=3909

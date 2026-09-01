@@ -1,0 +1,42 @@
+---
+cluster_name: infrastructure
+hcloud_token: "{{ bao.hcloud_token }}"
+
+deploy_user: deploy
+
+ansible_user: "{{ deploy_user }}"
+
+stack_mount_root: /mnt
+
+internals_volume: internals
+
+stack_data_dirs:
+  openbao:
+    owner: "100"
+    group: "1000"
+    dirs:
+      - data
+      - logs
+  garage:
+    dirs:
+      - meta
+      - data
+
+docker_apt_arch_map:
+  x86_64: amd64
+  aarch64: arm64
+
+journald_max_use: 500M
+docker_log_max_size: 20m
+docker_log_max_file: "3"
+
+platform_secrets:
+  - cf_dns_api_token
+  - garage_rpc_secret
+  - garage_admin_token
+  - vaultwarden_admin_token
+  - github_runner_pat
+
+bao_paths:
+  - infra
+  - platform

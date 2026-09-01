@@ -1,0 +1,91 @@
+---
+- name: Deploy the platform stacks
+  hosts: role_manager
+  become: true
+  gather_facts: true
+
+  vars:
+    network_cidr: 10.0.0.0/16
+    platform_stacks:
+      - traefik
+      - openbao
+      - wireguard
+      - garage
+      - vaultwarden
+      - runners
+
+  tasks:
+    - name: Read the platform's secrets from OpenBao
+      ansible.builtin.set_fact:
+        bao: "{{ lookup('ansible.builtin.pipe', 'bin/bao-get ' ~ bao_paths | join(' ')) | from_json }}"
+      run_once: true
+      no_log: true
+
+    - name: Fail early if a secret is missing from the store
+      ansible.builtin.assert:
+        that: bao[name] is defined and bao[name] | length > 0
+        fail_msg: "secret/platform has no {{ name }}"
+      loop: "{{ platform_secrets }}"
+      loop_control:
+        loop_var: name
+
+    - name: Version each platform secret by its contents
+      ansible.builtin.set_fact:
+        platform_secret_versions: >-
+          {{
+            platform_secret_versions | default({}) | combine({
+              name: bao[name] | hash('sha1') | truncate(12, true, '')
+            })
+          }}
+      loop: "{{ platform_secrets }}"
+      loop_control:
+        loop_var: name
+      no_log: true
+
+    - name: Create the platform secrets in the swarm
+      community.docker.docker_secret:
+        name: "{{ name }}_{{ platform_secret_versions[name] }}"
+        data: "{{ bao[name] }}"
+        state: present
+      loop: "{{ platform_secrets }}"
+      loop_control:
+        loop_var: name
+        label: "{{ name }}_{{ platform_secret_versions[name] }}"
+      no_log: true
+
+    - name: Read the floating addresses
+      hetzner.hcloud.floating_ip_info:
+        api_token: "{{ hcloud_token }}"
+        label_selector: cluster={{ cluster_name }}
+      delegate_to: localhost
+      become: false
+      register: hcloud_floating_ips
+
+    - name: Name the VPN endpoint
+      ansible.builtin.set_fact:
+        wireguard_endpoint: >-
+          {{
+            (
+              hcloud_floating_ips.hcloud_floating_ip_info
+              | selectattr('labels.stack', 'equalto', 'wireguard')
+              | map(attribute='ip')
+              | list
+              | first
+            ) | default(public_ip, true)
+          }}
+
+    - name: Version each rendered config by its contents
+      ansible.builtin.set_fact:
+        openbao_config_version: >-
+          {{ lookup('template', 'stacks/openbao/config.hcl.j2') | hash('sha1') | truncate(12, true, '') }}
+        garage_config_version: >-
+          {{ lookup('template', 'stacks/garage/garage.toml.j2') | hash('sha1') | truncate(12, true, '') }}
+
+    - name: Deploy each stack
+      ansible.builtin.include_role:
+        name: stack
+      vars:
+        stack_name: "{{ stack }}"
+      loop: "{{ [stack_only] if stack_only is defined else platform_stacks }}"
+      loop_control:
+        loop_var: stack

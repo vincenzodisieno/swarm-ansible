@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""
+Read one or more paths out of OpenBao and print them merged, as JSON.
+
+    bin/bao-get infra platform
+
+Used from the inventory and from a fact at the start of each play, so no secret
+is ever written into this checkout. Paths are merged in the order given, and the
+store is split by who *owns* a value rather than by who reads it: the Hetzner
+token belongs to the infrastructure and is read by both Terraform and Ansible.
+
+Authentication is a password you type, not a file you carry: the session lands in
+~/.bao-token and lasts until it expires, so it is asked for once. Reached over
+HTTPS through the VPN, because the inventory has to work before any host is
+known - `docker exec` cannot be used to discover the machines it needs to run on.
+
+Standard library only, on purpose: cloning the repository on a new machine should
+need nothing installed but Python and Ansible.
+"""
+
+import getpass
+import json
+import os
+import pathlib
+import sys
+import urllib.error
+import urllib.request
+
+ADDR = os.environ.get("BAO_ADDR", "https://bao.vincenzodisieno.org").rstrip("/")
+USER = os.environ.get("BAO_USER", "vincenzo")
+TOKEN_FILE = pathlib.Path(os.environ.get("BAO_TOKEN_FILE", pathlib.Path.home() / ".bao-token"))
+
+
+def call(path, token=None, body=None):
+    request = urllib.request.Request(f"{ADDR}/v1/{path}")
+    if token:
+        request.add_header("X-Vault-Token", token)
+    payload = None
+    if body is not None:
+        payload = json.dumps(body).encode()
+        request.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(request, payload, timeout=15) as response:
+            return json.load(response)
+    except urllib.error.HTTPError:
+        raise
+    except urllib.error.URLError as error:
+        sys.exit(f"cannot reach OpenBao at {ADDR} ({error.reason}). Is the VPN up?")
+
+
+def interactive():
+    """Whether a password can be asked for.
+
+    Not `stdin.isatty()`: Ansible's `pipe` lookup hands this process a stdin of
+    its own, so that check says no while a perfectly good terminal is attached.
+    `getpass` reads from /dev/tty rather than from stdin for exactly this reason,
+    so the honest question is whether that device can be opened.
+    """
+    try:
+        with open("/dev/tty"):
+            return True
+    except OSError:
+        return False
+
+
+def session():
+    token = os.environ.get("BAO_TOKEN", "")
+    if not token and TOKEN_FILE.exists():
+        token = TOKEN_FILE.read_text().strip()
+
+    if token:
+        try:
+            call("auth/token/lookup-self", token)
+            return token
+        except urllib.error.HTTPError:
+            pass
+
+    if not interactive():
+        sys.exit("no valid OpenBao session and no terminal to ask for a password; set BAO_TOKEN")
+
+    print(f"OpenBao session absent or expired; logging in as {USER}.", file=sys.stderr)
+    password = getpass.getpass(f"Password for {USER}: ")
+    try:
+        answer = call(f"auth/userpass/login/{USER}", body={"password": password})
+    except urllib.error.HTTPError as error:
+        sys.exit("login refused" if error.code == 400 else f"login failed: {error}")
+
+    token = answer["auth"]["client_token"]
+    TOKEN_FILE.touch(mode=0o600)
+    TOKEN_FILE.write_text(token + "\n")
+    return token
+
+
+def main():
+    paths = sys.argv[1:]
+    if not paths:
+        sys.exit("usage: bao-get <path> [path...]")
+
+    token = session()
+    held = {}
+    for path in paths:
+        try:
+            held.update(call(f"secret/data/{path}", token)["data"]["data"])
+        except urllib.error.HTTPError as error:
+            sys.exit(f"cannot read secret/{path}: {error}")
+
+    json.dump(held, sys.stdout)
+
+
+main()

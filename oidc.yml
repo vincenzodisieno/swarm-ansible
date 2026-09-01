@@ -1,0 +1,24 @@
+---
+- name: Configure GitHub OIDC in OpenBao
+  hosts: role_manager
+  become: true
+  gather_facts: false
+  run_once: true
+
+  vars_prompt:
+    - name: bao_root_token
+      prompt: "OpenBao root token (from Vaultwarden)"
+      private: true
+
+  tasks:
+    - name: Apply the OIDC configuration
+      ansible.builtin.shell:
+        cmd: docker exec -i $(docker ps -q -f name=openbao_openbao) sh -s
+        stdin: "{{ lookup('template', 'templates/oidc-config.sh.j2') }}"
+      register: oidc_result
+      changed_when: true
+      no_log: true
+
+    - name: Report what was configured
+      ansible.builtin.debug:
+        msg: "{{ oidc_result.stdout_lines }}"

@@ -1,0 +1,88 @@
+---
+- name: Seed a new OpenBao with everything the platform needs
+  hosts: all
+  gather_facts: false
+
+  vars_prompt:
+    - name: bao_root_token
+      prompt: "Root token from `bao operator init`"
+      private: true
+
+    - name: hcloud_token
+      prompt: "Hetzner Cloud API token (read & write)"
+      private: true
+
+    - name: cf_dns_api_token
+      prompt: "Cloudflare API token (Zone:Read + DNS:Edit, this zone only)"
+      private: true
+
+    - name: vaultwarden_admin_token
+      prompt: "Vaultwarden admin token, as an argon2 PHC string"
+      private: true
+
+    - name: garage_webui_auth
+      prompt: "Garage UI login as user:bcrypt-hash (htpasswd -nbBC 10)"
+      private: true
+
+    - name: github_runner_pat
+      prompt: "GitHub PAT the runners register with (repo scope)"
+      private: true
+
+    - name: cloudflare_token
+      prompt: "Cloudflare API token for Terraform (Zone:Read + DNS:Edit)"
+      private: true
+
+    - name: cloudflare_zone_id
+      prompt: "Cloudflare zone id of vincenzodisieno.org"
+      private: false
+
+    - name: vincenzo_password
+      prompt: "Password for the OpenBao user that Terraform and Ansible log in as"
+      private: true
+      confirm: true
+
+  tasks:
+    - name: Find the OpenBao container
+      ansible.builtin.command: docker ps -q -f name=openbao_openbao
+      changed_when: false
+      register: bao_container
+
+    - name: Fail if OpenBao is not running here
+      ansible.builtin.assert:
+        that: bao_container.stdout | trim != ""
+        fail_msg: >-
+          No OpenBao container on this host. Deploy the stack first: it starts
+          uninitialised and sealed, which is exactly what this playbook expects.
+
+    - name: Invent the values that have no business being chosen by a person
+      ansible.builtin.set_fact:
+        garage_rpc_secret: "{{ lookup('ansible.builtin.password', '/dev/null length=64 chars=hexdigits') | lower }}"
+        garage_admin_token: "{{ lookup('ansible.builtin.password', '/dev/null length=43 chars=ascii_letters,digits') }}"
+      no_log: true
+
+    - name: Seed the store
+      ansible.builtin.command:
+        argv:
+          - docker
+          - exec
+          - -i
+          - "{{ bao_container.stdout | trim }}"
+          - sh
+        stdin: "{{ lookup('ansible.builtin.template', 'genesis-seed.sh.j2') }}"
+      register: seeding
+      changed_when: true
+      no_log: true
+
+    - name: Report what was written
+      ansible.builtin.debug:
+        msg: "{{ seeding.stdout_lines }}"
+
+    - name: What is left, and why it is not here
+      ansible.builtin.debug:
+        msg:
+          - "Unseal after every restart of the daemon: three of the five keys."
+          - "Keep the five apart from one another - the threshold is 3 so that losing two is survivable."
+          - "Revoke the root token once you are done; regenerate it from the keys if you ever need it again."
+          - "secret/terraform still has no s3_access_key or s3_secret_key: Garage has to exist before it can issue them."
+          - "Deploy garage, create a key for the terraform-state bucket, then: bao kv patch secret/terraform s3_access_key=... s3_secret_key=..."
+          - "Use patch, never put: put replaces the whole secret and drops the keys written here."

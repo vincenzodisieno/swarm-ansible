@@ -1,0 +1,41 @@
+---
+- name: Ask Hetzner which floating addresses belong to this cluster
+  hetzner.hcloud.floating_ip_info:
+    api_token: "{{ hcloud_token }}"
+    label_selector: cluster={{ cluster_name }}
+  delegate_to: localhost
+  become: false
+  run_once: true
+  register: hcloud_floating_ips
+
+- name: Keep the ones assigned to this host
+  ansible.builtin.set_fact:
+    host_floating_ips: >-
+      {{
+        hcloud_floating_ips.hcloud_floating_ip_info
+        | selectattr('server', 'equalto', inventory_hostname)
+        | list
+      }}
+
+- name: Claim them on the public interface
+  ansible.builtin.copy:
+    dest: /etc/netplan/60-floating-ips.yaml
+    mode: "0600"
+    content: |
+      network:
+        version: 2
+        ethernets:
+          {{ public_interface }}:
+            addresses:
+      {% for ip in host_floating_ips %}
+              - {{ ip.ip }}/{{ 32 if ip.type == 'ipv4' else 64 }}
+      {% endfor %}
+  when: host_floating_ips | length > 0
+  notify: Apply netplan
+
+- name: Remove the file when this host carries none
+  ansible.builtin.file:
+    path: /etc/netplan/60-floating-ips.yaml
+    state: absent
+  when: host_floating_ips | length == 0
+  notify: Apply netplan
