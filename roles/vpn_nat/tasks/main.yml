@@ -1,0 +1,35 @@
+---
+- name: Refuse to continue if the private interface is not the one Hetzner gave this host
+  ansible.builtin.assert:
+    that: ansible_facts[private_interface].ipv4.address | default('') == swarm_advertise_ip
+    fail_msg: >-
+      {{ inventory_hostname }} does not carry {{ swarm_advertise_ip }} on
+      {{ private_interface }}. The masquerade would be written for the wrong
+      interface, and the VPN would reach this host but nothing behind it.
+
+- name: Masquerade the VPN onto the private network at boot
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/vpn-nat.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Masquerade WireGuard peers onto the private network
+      After=docker.service
+      Wants=docker.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=true
+      ExecStart=/bin/sh -c 'iptables -t nat -C POSTROUTING -s {{ wireguard_internal_subnet }}/24 -o {{ private_interface }} -j MASQUERADE || iptables -t nat -A POSTROUTING -s {{ wireguard_internal_subnet }}/24 -o {{ private_interface }} -j MASQUERADE'
+      ExecStop=/bin/sh -c 'iptables -t nat -D POSTROUTING -s {{ wireguard_internal_subnet }}/24 -o {{ private_interface }} -j MASQUERADE || true'
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: Reapply the masquerade rule
+
+- name: Turn it on
+  ansible.builtin.systemd_service:
+    name: vpn-nat.service
+    state: started
+    enabled: true
+    daemon_reload: true

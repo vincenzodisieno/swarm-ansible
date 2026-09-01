@@ -4,9 +4,16 @@
   become: true
   gather_facts: true
 
+  pre_tasks:
+    - name: Read the cluster's secrets from OpenBao
+      ansible.builtin.set_fact:
+        bao: "{{ lookup('ansible.builtin.pipe', 'bin/bao-get infra') | from_json }}"
+      no_log: true
+
   roles:
     - common
     - docker
+    - vpn_nat
     - floating_ips
     - volumes
     - swarm
