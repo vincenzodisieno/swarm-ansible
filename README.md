@@ -2,7 +2,8 @@
 
 Setup of the Hetzner cluster and the six stacks it exists to carry: Traefik,
 OpenBao, WireGuard, Garage, Vaultwarden and the GitHub runners. The machines,
-network, firewalls, volumes and floating addresses come from Terraform; this
+network, firewalls, volumes and floating addresses come from
+[Terraform](https://github.com/vincenzodisieno/swarm-terraform); this
 repository turns two bare Ubuntu servers into a swarm that can run them, and
 reads everything it needs to know from the Hetzner API rather than from a file
 listing hosts.
