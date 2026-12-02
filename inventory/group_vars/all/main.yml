@@ -29,6 +29,8 @@ docker_apt_arch_map:
 journald_max_use: 500M
 docker_log_max_size: 20m
 docker_log_max_file: "3"
+docker_prune_schedule: "*-*-* 00/6:30:00"
+docker_prune_until: 1h
 
 platform_secrets:
   - cf_dns_api_token

@@ -41,6 +41,51 @@
     state: started
     enabled: true
 
+# Every deploy pulls a new image and nothing ever removed the old ones: on
+# 7 November infrastructure1 reached 0 bytes free, the new tasks could not
+# unpack their layers, and the start-first update paused with the old and the
+# new version both serving. Only images no container uses are removed, and
+# `until` spares one pulled for a rollout whose container does not exist yet.
+- name: Remove the images no container uses
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/docker-prune.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Remove Docker images no container uses
+      Requires=docker.service
+      After=docker.service
+
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/bin/docker image prune --all --force --filter until={{ docker_prune_until }}
+  tags: docker_prune
+
+- name: Run it on a schedule
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/docker-prune.timer
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Remove unused Docker images on a schedule
+
+      [Timer]
+      OnCalendar={{ docker_prune_schedule }}
+      RandomizedDelaySec=20m
+      Persistent=true
+
+      [Install]
+      WantedBy=timers.target
+  tags: docker_prune
+
+- name: Turn the schedule on
+  ansible.builtin.systemd_service:
+    name: docker-prune.timer
+    state: started
+    enabled: true
+    daemon_reload: true
+  tags: docker_prune
+
 - name: Let the deploy user talk to the daemon
   ansible.builtin.user:
     name: "{{ deploy_user }}"
