@@ -46,6 +46,8 @@
 # unpack their layers, and the start-first update paused with the old and the
 # new version both serving. Only images no container uses are removed, and
 # `until` spares one pulled for a rollout whose container does not exist yet.
+# A stopped container still uses its image, which is why the swarm role caps
+# how many replaced tasks swarm keeps around.
 - name: Remove the images no container uses
   ansible.builtin.copy:
     dest: /etc/systemd/system/docker-prune.service

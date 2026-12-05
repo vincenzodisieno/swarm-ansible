@@ -8,6 +8,7 @@
 - name: Name the manager
   ansible.builtin.set_fact:
     swarm_manager: "{{ groups['role_manager'] | first }}"
+  tags: always
 
 - name: Create the swarm on the manager
   ansible.builtin.command:
@@ -19,6 +20,30 @@
     - inventory_hostname == swarm_manager
     - swarm_state.stdout != 'active'
   changed_when: true
+
+# Swarm keeps the stopped container of every task it replaced, five per replica
+# by default, and a stopped container holds on to its image: the prune timer in
+# the docker role counted all of them as in use. On 5 December infrastructure1
+# filled up again with six backend images from as many deploys, and the 1.28.0
+# rollout paused halfway. Two replaced tasks are still enough to read why the
+# last attempt failed.
+- name: Read how many replaced tasks the swarm keeps
+  ansible.builtin.command: >-
+    docker info --format
+    '{% raw %}{{.Swarm.Cluster.Spec.Orchestration.TaskHistoryRetentionLimit}}{% endraw %}'
+  when: inventory_hostname == swarm_manager
+  changed_when: false
+  check_mode: false
+  register: task_history
+  tags: docker_prune
+
+- name: Keep only the last few, so their images can be pruned
+  ansible.builtin.command: docker swarm update --task-history-limit {{ swarm_task_history_limit }}
+  when:
+    - inventory_hostname == swarm_manager
+    - task_history.stdout | trim != swarm_task_history_limit | string
+  changed_when: true
+  tags: docker_prune
 
 - name: Read the join token
   ansible.builtin.command: docker swarm join-token -q worker
