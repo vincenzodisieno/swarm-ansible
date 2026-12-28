@@ -29,8 +29,10 @@ services:
       - --entrypoints.websecure.address=:443
       - --entrypoints.websecure.asDefault=true
       - --entrypoints.websecure.http.tls.certresolver=letsencrypt
-      - --entrypoints.websecure.http.tls.domains[0].main={{ acme_domain }}
-      - --entrypoints.websecure.http.tls.domains[0].sans={{ acme_wildcard }}
+{% for domain in acme_domains %}
+      - --entrypoints.websecure.http.tls.domains[{{ loop.index0 }}].main={{ domain }}
+      - --entrypoints.websecure.http.tls.domains[{{ loop.index0 }}].sans=*.{{ domain }}
+{% endfor %}
       - --certificatesresolvers.letsencrypt.acme.email={{ acme_email }}
       - --certificatesresolvers.letsencrypt.acme.storage=/etc/traefik/acme/acme.json
       - --certificatesresolvers.letsencrypt.acme.dnschallenge=true

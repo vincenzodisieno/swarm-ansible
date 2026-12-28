@@ -3,7 +3,10 @@ traefik_image_tag: v3.6
 traefik_log_level: INFO
 socket_proxy_image_tag: latest
 acme_email: owner@example.org
-acme_domain: vincenzodisieno.org
-acme_wildcard: "*.vincenzodisieno.org"
+# One certificate each, for the bare name and everything under it. The Cloudflare token has
+# to be able to edit the zone, which is how the certificate is asked for.
+acme_domains:
+  - vincenzodisieno.org
+  - starflash.app
 traefik_domain: traefik.vincenzodisieno.org
 
